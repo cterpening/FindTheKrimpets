@@ -228,7 +228,7 @@ h1 {
 }
 
 .table.inventory .row {
-  grid-template-columns: 1.1fr 1.3fr 0.9fr 0.7fr 2fr 0.6fr;
+  grid-template-columns: 1fr 1.1fr 1.2fr 0.9fr 0.7fr 2fr 0.6fr;
 }
 
 .table.stores .row {
@@ -258,10 +258,35 @@ h1 {
   border-color: rgba(121, 184, 164, 0.6);
 }
 
+.badge.in_stock {
+  background: rgba(121, 184, 164, 0.2);
+  color: #225c4b;
+  border-color: rgba(121, 184, 164, 0.6);
+}
+
+.badge.limited_stock {
+  background: rgba(246, 139, 92, 0.18);
+  color: #8a571c;
+  border-color: rgba(246, 139, 92, 0.45);
+}
+
 .badge.out_or_not_listed {
   background: rgba(246, 139, 92, 0.2);
   color: #8a3d1c;
   border-color: rgba(246, 139, 92, 0.5);
+}
+
+.badge.delivery_only {
+  background: rgba(15, 111, 133, 0.15);
+  color: #0f6f85;
+  border-color: rgba(15, 111, 133, 0.35);
+}
+
+.badge.out_of_stock,
+.badge.no_match {
+  background: rgba(47, 59, 69, 0.12);
+  color: #2f3b45;
+  border-color: rgba(47, 59, 69, 0.3);
 }
 
 .badge.unknown {

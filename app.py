@@ -33,6 +33,7 @@ def _sort_results(results: List[dict]) -> List[dict]:
             -int(row.get("score", 0)),
             -checker.CONFIDENCE_SCORES.get(row.get("confidence", "low"), 0),
             row.get("retailer", ""),
+            row.get("store_name", ""),
         ),
     )
 
@@ -73,11 +74,13 @@ def _find_run(run_id: Optional[int]) -> Optional[dict]:
 @app.route("/", methods=["GET", "POST"])
 def index():
     global LAST_RESULTS
+    global LAST_STORES
     global LAST_PARAMS
 
     results = None
     stores = None
     run_error = None
+    current_run_id = None
 
     zip_code = config.ZIP_CODE
     radius_miles = config.RADIUS_MILES
@@ -139,7 +142,7 @@ def index():
                 )
                 LAST_STORES = stores
 
-            _record_run(LAST_PARAMS, results, LAST_STORES)
+            current_run_id = _record_run(LAST_PARAMS, results, LAST_STORES)
         except Exception as exc:  # noqa: BLE001 - surface unexpected errors
             run_error = f"{type(exc).__name__}: {exc}"
 
@@ -158,6 +161,7 @@ def index():
         retailers=retailers,
         enabled_retailers=enabled_retailers,
         stores=stores,
+        current_run_id=current_run_id,
         run_history=list(reversed(RUN_HISTORY[-5:])),
     )
 
@@ -177,6 +181,9 @@ def export_csv() -> Response:
         fieldnames=[
             "retailer",
             "product",
+            "matched_product",
+            "store_name",
+            "address",
             "status",
             "score",
             "confidence",

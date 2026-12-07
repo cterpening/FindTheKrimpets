@@ -9,3 +9,4 @@ __pycache__/
 /.playwright/
 /.vscode/
 /.idea/
+/site/data/inventory.json

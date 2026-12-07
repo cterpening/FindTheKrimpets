@@ -20,7 +20,7 @@
           <p class="eyebrow">Local Stock Radar</p>
           <h1>Find The Krimpets</h1>
           <p class="subhead">
-            Quick, multi-retailer scans for Butterscotch Krimpets and Vanilla Coke Zero.
+            Store-specific inventory checks using structured retailer APIs instead of brittle page scraping.
           </p>
         </div>
         <div class="card config">
@@ -44,17 +44,18 @@
       </header>
 
       <section class="card setup">
-        <h2>One-time location setup</h2>
+        <h2>Inventory Method</h2>
         <p>
-          Some retailers require a stored location. Run <span class="mono">python setup_location.py</span>
-          to set ZIP/store once, then the checker can reuse that profile.
+          The refactored checker now queries Target's search and fulfillment APIs directly. That means
+          no manual browser profile setup is required for supported retailers.
         </p>
       </section>
 
       <section class="card form-card">
         <h2>Scan settings</h2>
         <p class="small">
-          ZIP/radius apply to the scan, but most retailers still rely on saved profile locations from the setup step.
+          ZIP is used to look up nearby Target stores, search Target's product catalog, and fetch store-specific
+          pickup/in-store availability for the best product match.
         </p>
         <form class="scan-form" method="post">
           <label>
@@ -101,9 +102,9 @@
         </form>
         <p class="hint">Last refresh: {{ now.strftime("%Y-%m-%d %H:%M") }}</p>
         {% if results %}
-        <a class="link" href="/export.csv">Export CSV</a>
+        <a class="link" href="/export.csv{% if current_run_id %}?run_id={{ current_run_id }}{% endif %}">Export CSV</a>
         {% if include_stores %}
-        <a class="link" href="/stores.csv">Export store CSV</a>
+        <a class="link" href="/stores.csv{% if current_run_id %}?run_id={{ current_run_id }}{% endif %}">Export store CSV</a>
         {% endif %}
         {% endif %}
       </section>
@@ -119,12 +120,13 @@
       <section class="results">
         <div class="results-head">
           <h2>Scan results</h2>
-          <p class="note">Sorted by likely availability. Always confirm before driving out.</p>
+          <p class="note">Each row is a specific nearby store. Always confirm before driving out.</p>
         </div>
         <div class="table inventory">
           <div class="row header">
             <div>Retailer</div>
-            <div>Product</div>
+            <div>Requested</div>
+            <div>Store</div>
             <div>Status</div>
             <div>Confidence</div>
             <div>Notes</div>
@@ -134,9 +136,16 @@
           <div class="row">
             <div class="retailer">{{ row.retailer }}</div>
             <div>{{ row.product }}</div>
+            <div class="small">
+              {{ row.store_name or "-" }}<br />
+              <span class="muted">{{ row.address }}</span>
+            </div>
             <div><span class="badge {{ row.status | lower }}">{{ row.status }}</span></div>
             <div class="mono">{{ row.confidence | upper }}</div>
             <div class="small">
+              {% if row.matched_product %}
+              Matched: {{ row.matched_product }}<br />
+              {% endif %}
               {{ row.details }}<br />
               <span class="muted">{{ row.location_notes }}</span>
             </div>
