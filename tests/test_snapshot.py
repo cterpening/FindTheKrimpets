@@ -43,15 +43,23 @@ class SnapshotTests(unittest.TestCase):
     def test_successful_snapshot_contains_only_public_fields(self, check_inventory):
         check_inventory.return_value = ([{
             "product": "Snack", "status": "IN_STOCK", "store_name": "Store",
+            "distance": "0.7 mi", "pack_size": "12", "price": "$8.89",
             "url": "https://www.target.com/", "internal_field": "not published",
         }], [{"distance": "0.0 mi"}])
         snapshot = generate_snapshot.build_snapshot()
         self.assertEqual(snapshot["scan_status"], "complete")
         self.assertEqual(snapshot["zip_code"], "12345")
         self.assertEqual(snapshot["results"][0]["status"], "IN_STOCK")
+        self.assertEqual(snapshot["results"][0]["price"], "$8.89")
+        self.assertEqual(snapshot["results"][0]["distance"], "0.7 mi")
+        self.assertEqual(snapshot["results"][0]["pack_size"], "12")
         self.assertNotIn("internal_field", snapshot["results"][0])
-        self.assertNotIn("distance", snapshot["results"][0])
-        check_inventory.assert_called_once_with(zip_code="12345", products=["Snack"], store_limit=2)
+        check_inventory.assert_called_once_with(
+            zip_code="12345", products=["Snack"], store_limit=2,
+            radius_miles=generate_snapshot.config.RADIUS_MILES,
+            origin=generate_snapshot.config.ZIP_COORDINATES,
+            product_pack_sizes=generate_snapshot.config.PRODUCT_PACK_SIZES,
+        )
 
     @patch.object(target_api, "check_inventory")
     def test_errors_are_visible_without_publishing_exception_details(self, check_inventory):

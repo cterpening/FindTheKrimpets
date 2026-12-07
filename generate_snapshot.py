@@ -14,6 +14,7 @@ def build_snapshot() -> dict:
     snapshot = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "zip_code": config.ZIP_CODE,
+        "radius_miles": config.RADIUS_MILES,
         "products": config.PRODUCTS,
         "store_limit": config.STORE_LIMIT,
         "scan_status": "complete",
@@ -31,12 +32,18 @@ def build_snapshot() -> dict:
             zip_code=config.ZIP_CODE,
             products=config.PRODUCTS,
             store_limit=config.STORE_LIMIT,
+            radius_miles=config.RADIUS_MILES,
+            origin=config.ZIP_COORDINATES,
+            product_pack_sizes=config.PRODUCT_PACK_SIZES,
         )
-        fields = ("product", "matched_product", "store_name", "address", "status", "confidence", "details", "url")
+        fields = (
+            "retailer", "product", "matched_product", "store_name", "address", "distance", "pack_size",
+            "price", "status", "confidence", "details", "url",
+        )
         for result in results:
             row = {field: result.get(field, "") for field in fields}
             if row["status"] == "ERROR":
-                row["details"] = "This product could not be checked. See the GitHub Actions run for details."
+                row["details"] = "This product or store could not be checked. See the GitHub Actions run for details."
                 print(f"Inventory check failed for {row['product']}: {result.get('details', '')}", file=sys.stderr)
             snapshot["results"].append(row)
         if not results or any(row["status"] == "ERROR" for row in snapshot["results"]):

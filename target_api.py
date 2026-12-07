@@ -8,7 +8,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from urllib.error import HTTPError
 from urllib.parse import urlencode, quote_plus
 from urllib.request import Request, urlopen
 
@@ -41,6 +42,16 @@ TARGET_STOPWORDS = {
 TARGET_TOKEN_SYNONYMS = {
     "coke": {"coke", "coca", "cola", "coca-cola"},
     "krimpets": {"krimpets", "krimpet"},
+    "strawberry": {"strawberry", "strawberries"},
+}
+
+FLAVOR_TOKENS = {
+    "vanilla": {"vanilla"},
+    "cherry": {"cherry", "cherries"},
+    "float": {"float"},
+    "strawberry": {"strawberry", "strawberries"},
+    "blackberry": {"blackberry", "blackberries"},
+    "cream": {"cream"},
 }
 
 STATUS_SCORES = {
@@ -113,10 +124,9 @@ def _significant_tokens(value: str) -> List[str]:
 
 
 def _token_in_title(token: str, title_tokens: Sequence[str], title_text: str) -> bool:
+    del title_text
     synonyms = TARGET_TOKEN_SYNONYMS.get(token, {token})
-    if any(synonym in title_tokens for synonym in synonyms):
-        return True
-    return any(synonym in title_text for synonym in synonyms)
+    return any(synonym in title_tokens for synonym in synonyms)
 
 
 def _candidate_score(query: str, title: str) -> Tuple[float, float]:
@@ -155,6 +165,37 @@ def _pick_best_product(query: str, products: Sequence[dict]) -> Tuple[Optional[d
     return best_product, near_matches
 
 
+def _flavors_in_text(value: str) -> set[str]:
+    tokens = set(_normalize_text(value).split())
+    return {flavor for flavor, words in FLAVOR_TOKENS.items() if tokens.intersection(words)}
+
+
+def _pick_pack_products(query: str, products: Sequence[dict], allowed_sizes: Sequence[int]) -> Dict[int, dict]:
+    query_flavors = _flavors_in_text(query)
+    query_tokens = set(_significant_tokens(query))
+    matches: Dict[int, Tuple[float, dict]] = {}
+    for product in products:
+        title = html.unescape(product.get("item", {}).get("product_description", {}).get("title", ""))
+        match = re.search(r"\b(\d+)\s*[- ]?\s*(?:pk|packs?|ct|count|cans?|bottles?)\b", title, re.IGNORECASE)
+        if not match or int(match.group(1)) not in allowed_sizes or not product.get("tcin"):
+            continue
+        coverage, ratio = _candidate_score(query, title)
+        if coverage < 1.0:
+            continue
+        title_tokens = set(_normalize_text(title).split())
+        if "coke" in query_tokens and "coke" not in title_tokens and not {"coca", "cola"} <= title_tokens:
+            continue
+        title_flavors = _flavors_in_text(title)
+        if "strawberry" in query_flavors:
+            title_flavors.discard("cream")
+        if title_flavors - query_flavors:
+            continue
+        size = int(match.group(1))
+        if size not in matches or ratio > matches[size][0]:
+            matches[size] = (ratio, product)
+    return {size: match[1] for size, match in matches.items()}
+
+
 def _format_address(address: dict) -> str:
     parts = [
         address.get("address_line1", "").strip(),
@@ -165,7 +206,7 @@ def _format_address(address: dict) -> str:
     return ", ".join(part for part in parts if part)
 
 
-def _distance_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> str:
+def _distance_in_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     radius_miles = 3958.8
     phi1 = math.radians(lat1)
     phi2 = math.radians(lat2)
@@ -173,7 +214,11 @@ def _distance_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> str:
     d_lambda = math.radians(lon2 - lon1)
     a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return f"{radius_miles * c:.1f} mi"
+    return radius_miles * c
+
+
+def _distance_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> str:
+    return f"{_distance_in_miles(lat1, lon1, lat2, lon2):.1f} mi"
 
 
 def _preferred_stores(api_key: str, zip_code: str, limit: int, visitor_id: str) -> List[TargetStore]:
@@ -286,13 +331,19 @@ def _fetch_fulfillment(
     summaries = data.get("data", {}).get("product_summaries", [])
     if not summaries:
         raise ValueError(f"No fulfillment payload returned for TCIN {product_tcin}.")
-    return summaries[0]
+    summary = summaries[0]
+    if str(summary.get("tcin", "")) != product_tcin:
+        raise ValueError(f"Fulfillment payload did not match TCIN {product_tcin}.")
+    return summary
 
 
-def _status_from_fulfillment(summary: dict) -> Tuple[str, str, str, float]:
+def _status_from_fulfillment(summary: dict, store_id: Optional[str] = None) -> Tuple[str, str, str, float]:
     fulfillment = summary.get("fulfillment", {})
     store_options = fulfillment.get("store_options", [])
-    store_option = store_options[0] if store_options else {}
+    if store_id is None:
+        store_option = store_options[0] if store_options else {}
+    else:
+        store_option = next((option for option in store_options if str(option.get("location_id")) == store_id), {})
     pickup_status = store_option.get("order_pickup", {}).get("availability_status", "UNKNOWN")
     in_store_status = store_option.get("in_store_only", {}).get("availability_status", "UNKNOWN")
     delivery_status = fulfillment.get("scheduled_delivery", {}).get("availability_status", "UNKNOWN")
@@ -312,6 +363,16 @@ def _status_from_fulfillment(summary: dict) -> Tuple[str, str, str, float]:
         f"delivery={delivery_status}, qty={quantity:.0f}."
     )
     return status, details, "low" if status == "UNKNOWN" else "high", quantity
+
+
+def _price_for_store(summary: dict, store_id: str) -> str:
+    price = summary.get("price") or {}
+    amount = price.get("current_retail")
+    if str(price.get("location_id", "")) != store_id:
+        return ""
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not math.isfinite(amount) or amount < 0:
+        return ""
+    return f"${amount:,.2f}"
 
 
 def nearby_stores(zip_code: str, limit: int = 5) -> List[dict]:
@@ -342,10 +403,23 @@ def nearby_stores(zip_code: str, limit: int = 5) -> List[dict]:
     ]
 
 
-def check_inventory(zip_code: str, products: Iterable[str], store_limit: int = 5) -> Tuple[List[Dict[str, str]], List[dict]]:
+def check_inventory(
+    zip_code: str,
+    products: Iterable[str],
+    store_limit: int = 5,
+    *,
+    radius_miles: Optional[float] = None,
+    origin: Optional[Tuple[float, float]] = None,
+    product_pack_sizes: Optional[Mapping[str, Sequence[int]]] = None,
+) -> Tuple[List[Dict[str, str]], List[dict]]:
     products = list(products)
     if not products:
         return [], []
+    if radius_miles is not None:
+        if origin is None or not math.isfinite(radius_miles) or radius_miles <= 0:
+            raise ValueError("A positive radius and ZIP coordinates are required.")
+        if not (-90 <= origin[0] <= 90 and -180 <= origin[1] <= 180):
+            raise ValueError("ZIP coordinates are invalid.")
 
     page_html = _fetch_text(TARGET_SEARCH_PAGE.format(query=quote_plus(products[0])))
     api_key = _extract_api_key(page_html)
@@ -353,30 +427,61 @@ def check_inventory(zip_code: str, products: Iterable[str], store_limit: int = 5
     stores = _preferred_stores(api_key=api_key, zip_code=zip_code, limit=store_limit, visitor_id=visitor_id)
     run_at = datetime.now(timezone.utc).isoformat()
 
+    if radius_miles is not None and origin is not None:
+        stores = [
+            store for store in stores
+            if (store.latitude or store.longitude)
+            and -90 <= store.latitude <= 90
+            and -180 <= store.longitude <= 180
+            and _distance_in_miles(origin[0], origin[1], store.latitude, store.longitude) <= radius_miles
+        ]
+
+    radius_text = str(radius_miles) if radius_miles is not None else ""
+    distance_origin = origin if origin is not None else (
+        (stores[0].latitude, stores[0].longitude) if stores else None
+    )
+
+    def store_distance(store: TargetStore) -> str:
+        if distance_origin and (store.latitude or store.longitude) and any(distance_origin):
+            return _distance_miles(distance_origin[0], distance_origin[1], store.latitude, store.longitude)
+        return ""
+
+    def result_row(
+        product: str,
+        status: str,
+        details: str,
+        *,
+        store: Optional[TargetStore] = None,
+        matched_product: str = "",
+        pack_size: Optional[int] = None,
+        price: str = "",
+        confidence: str = "low",
+        url: str = "",
+    ) -> Dict[str, str]:
+        return {
+            "retailer": "Target",
+            "product": product,
+            "matched_product": matched_product,
+            "store_name": store.name if store else "",
+            "address": store.address if store else "",
+            "distance": store_distance(store) if store else "",
+            "pack_size": str(pack_size) if pack_size is not None else "",
+            "price": price,
+            "status": status,
+            "score": str(STATUS_SCORES[status]),
+            "confidence": confidence,
+            "details": details,
+            "url": url or TARGET_SEARCH_PAGE.format(query=quote_plus(product)),
+            "location_mode": "api",
+            "location_notes": "Using Target search and fulfillment APIs.",
+            "zip_code": zip_code,
+            "radius_miles": radius_text,
+            "run_at": run_at,
+        }
+
     if not stores:
-        return (
-            [
-                {
-                    "retailer": "Target",
-                    "product": product,
-                    "matched_product": "",
-                    "store_name": "",
-                    "address": "",
-                    "status": "ERROR",
-                    "score": str(STATUS_SCORES["ERROR"]),
-                    "confidence": "low",
-                    "details": "Target did not return any nearby stores for this ZIP code.",
-                    "url": TARGET_SEARCH_PAGE.format(query=quote_plus(product)),
-                    "location_mode": "api",
-                    "location_notes": "Using Target preferred stores API.",
-                    "zip_code": zip_code,
-                    "radius_miles": "",
-                    "run_at": run_at,
-                }
-                for product in products
-            ],
-            [],
-        )
+        details = "Target did not return any verifiable preferred stores for this search area."
+        return [result_row(product, "ERROR", details) for product in products], []
 
     primary_store = stores[0]
     store_rows = [
@@ -384,20 +489,18 @@ def check_inventory(zip_code: str, products: Iterable[str], store_limit: int = 5
             "retailer": "Target",
             "store_name": store.name,
             "address": store.address,
-            "distance": _distance_miles(primary_store.latitude, primary_store.longitude, store.latitude, store.longitude)
-            if store.latitude and store.longitude and primary_store.latitude and primary_store.longitude
-            else "",
+            "distance": store_distance(store),
             "store_url": store.store_url,
             "details": "Nearby Target store from Target preferred stores lookup.",
             "zip_code": zip_code,
-            "radius_miles": "",
+            "radius_miles": radius_text,
             "run_at": run_at,
         }
         for store in stores
     ]
 
     results: List[Dict[str, str]] = []
-    for product in products:
+    for product_index, product in enumerate(products):
         try:
             search_results = _search_products(
                 api_key=api_key,
@@ -408,84 +511,73 @@ def check_inventory(zip_code: str, products: Iterable[str], store_limit: int = 5
                 stores=stores,
             )
             best_product, near_matches = _pick_best_product(product, search_results)
-            if not best_product:
-                details = "No Target result matched all major query terms."
-                if near_matches:
-                    details = f"{details} Closest matches: {', '.join(near_matches)}."
-                results.append(
-                    {
-                        "retailer": "Target",
-                        "product": product,
-                        "matched_product": "",
-                        "store_name": "",
-                        "address": "",
-                        "status": "NO_MATCH",
-                        "score": str(STATUS_SCORES["NO_MATCH"]),
-                        "confidence": "high",
-                        "details": details,
-                        "url": TARGET_SEARCH_PAGE.format(query=quote_plus(product)),
-                        "location_mode": "api",
-                        "location_notes": "Using Target search and fulfillment APIs instead of DOM scraping.",
-                        "zip_code": zip_code,
-                        "radius_miles": "",
-                        "run_at": run_at,
-                    }
-                )
-                continue
+            sizes = product_pack_sizes.get(product, ()) if product_pack_sizes else ()
+            if sizes:
+                pack_matches = _pick_pack_products(product, search_results, sizes)
+                selections = [(size, pack_matches.get(size)) for size in sizes]
+            else:
+                selections = [(None, best_product)]
 
-            matched_title = html.unescape(
-                best_product.get("item", {}).get("product_description", {}).get("title", "")
-            )
-            product_url = best_product.get("item", {}).get("enrichment", {}).get("buy_url", TARGET_SEARCH_PAGE.format(query=quote_plus(product)))
-            tcin = str(best_product.get("tcin", ""))
+            for pack_size, matched in selections:
+                if pack_size is not None and not matched:
+                    pack_results = _search_products(
+                        api_key=api_key,
+                        visitor_id=visitor_id,
+                        query=f"{product} {pack_size} pack",
+                        zip_code=zip_code,
+                        primary_store=primary_store,
+                        stores=stores,
+                    )
+                    matched = _pick_pack_products(product, pack_results, (pack_size,)).get(pack_size)
+                    _, near_matches = _pick_best_product(product, pack_results)
+                if not matched:
+                    size_text = f" {pack_size}-pack" if pack_size is not None else ""
+                    details = f"No matching{size_text} product appeared in Target's search results."
+                    if near_matches:
+                        details += f" Closest matches: {', '.join(near_matches)}."
+                    results.append(result_row(product, "NO_MATCH", details, pack_size=pack_size, confidence="high"))
+                    continue
 
-            for store in stores:
-                summary = _fetch_fulfillment(
-                    api_key=api_key,
-                    visitor_id=visitor_id,
-                    product_tcin=tcin,
-                    zip_code=zip_code,
-                    store=store,
-                )
-                status, details, confidence, _quantity = _status_from_fulfillment(summary)
-                results.append(
-                    {
-                        "retailer": "Target",
-                        "product": product,
-                        "matched_product": matched_title,
-                        "store_name": store.name,
-                        "address": store.address,
-                        "status": status,
-                        "score": str(STATUS_SCORES[status]),
-                        "confidence": confidence,
-                        "details": details,
-                        "url": product_url,
-                        "location_mode": "api",
-                        "location_notes": "Using Target search and fulfillment APIs instead of DOM scraping.",
-                        "zip_code": zip_code,
-                        "radius_miles": "",
-                        "run_at": run_at,
-                    }
-                )
+                matched_title = html.unescape(matched.get("item", {}).get("product_description", {}).get("title", ""))
+                product_url = matched.get("item", {}).get("enrichment", {}).get("buy_url") or ""
+                tcin = str(matched.get("tcin", ""))
+                if not tcin:
+                    raise ValueError("The matched Target product has no product ID.")
+
+                for store in stores:
+                    try:
+                        summary = _fetch_fulfillment(
+                            api_key=api_key,
+                            visitor_id=visitor_id,
+                            product_tcin=tcin,
+                            zip_code=zip_code,
+                            store=store,
+                        )
+                        status, details, confidence, _ = _status_from_fulfillment(summary, store.store_id)
+                        results.append(result_row(
+                            product, status, details, store=store, matched_product=matched_title,
+                            pack_size=pack_size, price=_price_for_store(summary, store.store_id),
+                            confidence=confidence, url=product_url,
+                        ))
+                    except HTTPError as exc:
+                        if exc.code in {401, 403, 429, 435}:
+                            raise
+                        results.append(result_row(
+                            product, "ERROR", f"{type(exc).__name__}: {exc}", store=store,
+                            matched_product=matched_title, pack_size=pack_size, url=product_url,
+                        ))
+                    except Exception as exc:  # noqa: BLE001 - report the affected store
+                        results.append(result_row(
+                            product, "ERROR", f"{type(exc).__name__}: {exc}", store=store,
+                            matched_product=matched_title, pack_size=pack_size, url=product_url,
+                        ))
+        except HTTPError as exc:
+            results.append(result_row(product, "ERROR", f"{type(exc).__name__}: {exc}"))
+            if exc.code in {401, 403, 429, 435}:
+                for pending in products[product_index + 1:]:
+                    results.append(result_row(pending, "ERROR", "Scan stopped after Target rejected a request."))
+                break
         except Exception as exc:  # noqa: BLE001
-            results.append(
-                {
-                    "retailer": "Target",
-                    "product": product,
-                    "matched_product": "",
-                    "store_name": "",
-                    "address": "",
-                    "status": "ERROR",
-                    "score": str(STATUS_SCORES["ERROR"]),
-                    "confidence": "low",
-                    "details": f"{type(exc).__name__}: {exc}",
-                    "url": TARGET_SEARCH_PAGE.format(query=quote_plus(product)),
-                    "location_mode": "api",
-                    "location_notes": "Using Target search and fulfillment APIs instead of DOM scraping.",
-                    "zip_code": zip_code,
-                    "radius_miles": "",
-                    "run_at": run_at,
-                }
-            )
+            results.append(result_row(product, "ERROR", f"{type(exc).__name__}: {exc}"))
 
     return results, store_rows

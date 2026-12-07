@@ -26,19 +26,15 @@
         <div class="hero-copy">
           <div class="eyebrow"><span class="eyebrow-dot"></span> THE SNACK SEARCH IS ON</div>
           <h1 id="hero-title">A little closer to <span>snack time.</span></h1>
-          <p>On the hunt for a favorite? We've got an eye on nearby Target shelves so you can spend less time searching and more time snacking.</p>
+          <p>On the hunt for a favorite? Check nearby Target prices and availability, or search other retailers for the snacks and drinks you love.</p>
           <a class="button button-dark" href="#results">See what's around <span aria-hidden="true">&darr;</span></a>
           <div class="hero-footnote"><span aria-hidden="true">&#10022;</span> Made for the snacks worth searching for</div>
         </div>
-        <div class="hero-art" aria-hidden="true">
-          <div class="art-rays"></div>
-          <div class="art-stamp">THE<br>SNACK<br>RADAR <span>&#10022;</span></div>
-          <div class="snack-card">
-            <div class="snack-card-top"><span>THE GOOD STUFF</span><span>&#10022;</span></div>
-            <div class="snack-illustration"><span class="cake cake-one"></span><span class="cake cake-two"></span><span class="cake cake-three"></span></div>
-            <div class="snack-card-bottom">FOUND<br><span>your favorites.</span></div>
-          </div>
-          <div class="art-note"><span>&#10003;</span> Less looking.<br>&nbsp;&nbsp;&nbsp;&nbsp;More snacking.</div>
+        <div class="hero-art">
+          <div class="art-rays" aria-hidden="true"></div>
+          <div class="art-stamp" aria-hidden="true">THE<br>SNACK<br>RADAR <span>&#10022;</span></div>
+          <img class="snack-illustration" src="krimpets.png" width="960" height="723" alt="Comic illustration of two butterscotch-iced sponge cakes.">
+          <div class="art-note" aria-hidden="true"><span>&#10003;</span> Less looking.<br>&nbsp;&nbsp;&nbsp;&nbsp;More snacking.</div>
         </div>
       </section>
 
@@ -48,7 +44,7 @@
             <div>
               <p class="eyebrow">THE LATEST SCOOP</p>
               <h2 id="results-title">What's on the radar<span class="accent">.</span></h2>
-              <p class="section-description">A snapshot of the products and stores we're keeping an eye on.</p>
+              <p class="section-description">Target prices and availability are scheduled snapshots, not live results.</p>
             </div>
             <div class="snapshot-pill"><span class="pulse"></span><span id="snapshot-time">Loading snapshot...</span></div>
           </div>
@@ -56,12 +52,12 @@
           <div id="dashboard" hidden>
             <div class="summary-bar">
               <div><span class="summary-label">SEARCH AREA</span><strong id="summary-zip"></strong></div>
-              <div><span class="summary-label">RETAILER</span><strong>Target</strong></div>
+              <div><span class="summary-label">AUTOMATED SCANS</span><strong>Target</strong></div>
               <div><span class="summary-label">PRODUCTS TRACKED</span><strong id="summary-products"></strong></div>
-              <div><span class="summary-label">STORE LIMIT</span><strong id="summary-limit"></strong></div>
+              <div><span class="summary-label">SEARCH RADIUS</span><strong id="summary-radius"></strong></div>
             </div>
             <div class="filter-row">
-              <div><h3>Inventory results</h3><p>Availability can change. Confirm with the store before you go.</p></div>
+              <div><h3>Inventory results</h3><p>Drink results are limited to 12- and 24-packs. Confirm price and availability before you go.</p></div>
               <label class="filter-label">Filter results
                 <select id="status-filter">
                   <option value="all">All results</option>
@@ -80,11 +76,11 @@
         <div><p class="eyebrow">THE SMALL PRINT, MADE SIMPLE</p><h2>Good to know<span class="accent">.</span></h2></div>
         <div class="how-grid">
           <article><span class="step-number">01</span><h3>It's a snapshot</h3><p>Inventory is checked on a schedule, not live. The timestamp above tells you when this data was collected.</p></article>
-          <article><span class="step-number">02</span><h3>One area at a time</h3><p>The owner chooses the ZIP and products. Target returns a limited list of preferred stores; this isn't a radius search.</p></article>
-          <article><span class="step-number">03</span><h3>Call before you go</h3><p>Stock and product matches aren't guaranteed. Check the retailer's listing or call the store to confirm.</p></article>
+          <article><span class="step-number">02</span><h3>Nearby, approximately</h3><p>Target stores are filtered by straight-line distance from the approximate ZIP center. Its preferred-store list may be incomplete.</p></article>
+          <article><span class="step-number">03</span><h3>More places to look</h3><p>Other retailer links are manual searches, not automatic price or stock checks. Confirm locations and prices with the retailer.</p></article>
         </div>
       </section>
     </main>
-    <footer><div class="wrap footer-inner"><span class="footer-brand">find the krimpets<span>.</span></span><span>A little joy, a little closer to home. &#10022;</span><span>Not affiliated with Target.</span></div></footer>
+    <footer><div class="wrap footer-inner"><span class="footer-brand">find the krimpets<span>.</span></span><span>A little joy, a little closer to home. &#10022;</span><span>Not affiliated with the retailers listed.</span></div></footer>
   </body>
 </html>
