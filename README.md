@@ -54,5 +54,6 @@ python -m unittest discover -s tests
   published site.
 - Results are estimates, not guarantees. Product matches can be imperfect, and
   stock may change after the scan. Confirm with Target before traveling.
-- The previous Flask app remains available as a local-only legacy interface; it
-  is not deployed to GitHub Pages.
+- The previous Flask app remains available as a legacy interface; it is not
+  deployed to GitHub Pages. The included Dockerfile runs that Flask app, not the
+  static Pages site.
